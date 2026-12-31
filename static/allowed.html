@@ -1,0 +1,37 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Allowed CORS Origin Test</title>
+</head>
+<body>
+    <h1>Allowed CORS Origin Test</h1>
+
+    <button onclick="testAPI()">Test FastAPI</button>
+
+    <pre id="result">Click the button to test the API.</pre>
+
+    <script>
+        async function testAPI() {
+            const result = document.getElementById("result");
+
+            try {
+                const response = await fetch(
+                    "http://127.0.0.1:8000/"
+                );
+
+                const data = await response.json();
+
+                result.textContent =
+                    "SUCCESS: CORS request allowed\n" +
+                    JSON.stringify(data, null, 2);
+
+            } catch (error) {
+                result.textContent =
+                    "ERROR: " + error.message;
+            }
+        }
+    </script>
+</body>
+</html>
