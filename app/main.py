@@ -36,11 +36,6 @@ api.add_exception_handler(
     global_exception_handler,
 )
 
-
-# Request logging middleware
-api.add_middleware(RequestLoggingMiddleware)
-
-
 # In-memory session storage
 sessions = {
     "session-1": {
@@ -119,12 +114,15 @@ async def chat(request: ChatRequest):
     message=request.message,
 )
 
-# Wrap the complete FastAPI application with CORS.
-# This also adds CORS headers to unexpected 500 responses.
-app = CORSMiddleware(
-    app=api,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "Authorization"],
+# Wrap CORS with request logging.
+# This ensures CORS preflight requests are also logged
+# and responses receive the X-Request-ID header.
+app = RequestLoggingMiddleware(
+    CORSMiddleware(
+        app=api,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "Authorization"],
+    )
 )

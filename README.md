@@ -15,7 +15,8 @@ It demonstrates how to:
 - Configure CORS with explicitly trusted origins.
 - Test allowed and blocked origins using browser-based HTML pages.
 - Generate unique request IDs.
-- Record structured JSON logs for HTTP requests.
+- Log HTTP requests, including CORS preflight requests.
+- Record structured JSON logs.
 - Validate application behaviour using automated pytest tests.
 
 ## Learning Objectives
@@ -27,7 +28,8 @@ It demonstrates how to:
 5. Configure `CORSMiddleware`.
 6. Understand allowed and blocked browser origins.
 7. Implement structured JSON logging.
-8. Test API endpoints using HTTPX and pytest.
+8. Understand middleware execution order.
+9. Test API endpoints using HTTPX and pytest.
 
 ## Technology Stack
 
@@ -181,15 +183,6 @@ POST /chat
 
 A message exceeding 2,000 characters triggers HTTP 413.
 
-Example request:
-
-```json
-{
-  "session_id": "session-1",
-  "message": "A message exceeding 2000 characters"
-}
-```
-
 Example response:
 
 ```json
@@ -309,26 +302,58 @@ ALLOWED_ORIGINS = [
 | http://localhost:5500 | Allowed |
 | http://localhost:8080 | Blocked |
 
-### CORS Middleware Configuration
+### CORS and Request Logging Middleware Configuration
 
-The complete FastAPI application is wrapped with `CORSMiddleware`:
+The complete FastAPI application is wrapped with CORS middleware, and the request logging middleware wraps the CORS middleware.
 
 ```python
-app = CORSMiddleware(
-    app=api,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "Authorization"],
+app = RequestLoggingMiddleware(
+    CORSMiddleware(
+        app=api,
+        allow_origins=ALLOWED_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "Authorization"],
+    )
 )
 ```
 
-Wrapping the complete application ensures that CORS headers are also applied to unexpected server-error responses for permitted origins.
+### Middleware Execution Order
+
+The middleware execution order is:
+
+```text
+Incoming HTTP Request
+        |
+        v
+RequestLoggingMiddleware
+        |
+        v
+CORSMiddleware
+        |
+        v
+FastAPI Application
+        |
+        v
+Routes and Exception Handlers
+        |
+        v
+Outgoing HTTP Response
+```
+
+**Why this order matters:**
+
+1. `RequestLoggingMiddleware` wraps `CORSMiddleware`, allowing the request logger to observe CORS preflight requests.
+2. The outer logging middleware adds the `X-Request-ID` response header, including on unexpected 500 responses.
+
+This arrangement ensures that CORS preflight requests are logged rather than being answered before the logging middleware receives them.
 
 ### Why not use `allow_origins=["*"]` with credentials?
 
-1. Wildcard origins cannot be used as the permitted origin for credentialed browser CORS responses.
-2. Explicit origin allowlists provide controlled access to trusted frontend applications.
+1. With credentials, Starlette's "*" can echo back any caller's origin, so the browser accepts it.
+2. A malicious site could then send a logged-in user's cookies (where cookie rules permit) and read the responses.
+
+Explicit origin allowlists provide better control over which frontend applications can access the API.
 
 ## Browser-Based CORS Testing
 
@@ -425,6 +450,12 @@ Structured JSON logging is implemented in:
 app/logger.py
 ```
 
+Request logging middleware is implemented in:
+
+```text
+app/middleware.py
+```
+
 The application records structured information about HTTP requests.
 
 | Field | Description |
@@ -455,11 +486,7 @@ Example JSON log:
 }
 ```
 
-Request logging middleware is implemented in:
-
-```text
-app/middleware.py
-```
+### Request ID
 
 Each request receives a unique request ID.
 
@@ -470,6 +497,14 @@ X-Request-ID
 ```
 
 response header.
+
+### CORS Preflight Logging
+
+CORS preflight requests use the HTTP `OPTIONS` method.
+
+Because `RequestLoggingMiddleware` wraps `CORSMiddleware`, preflight requests pass through the logging middleware before CORS processes them.
+
+This allows the application to log preflight requests and attach request IDs to their responses.
 
 ## API Testing
 
@@ -541,7 +576,7 @@ python -m pytest -v
 | test_allowed_cors_origin | Verify permitted origin | Allowed |
 | test_blocked_cors_origin | Verify unpermitted origin | Blocked |
 
-### Verified Test Results
+### Previously Verified Test Results
 
 **Execution Environment:**
 
@@ -553,28 +588,9 @@ FastAPI: 0.170.8
 HTTPX: 0.29.0
 ```
 
-**Verified Output:**
+The seven tests passed before the latest middleware-order adjustment.
 
-```text
-tests/test_errors.py::test_root_endpoint PASSED
-tests/test_errors.py::test_session_not_found PASSED
-tests/test_errors.py::test_message_too_long PASSED
-tests/test_errors.py::test_upstream_llm_failure PASSED
-tests/test_errors.py::test_successful_chat PASSED
-tests/test_errors.py::test_allowed_cors_origin PASSED
-tests/test_errors.py::test_blocked_cors_origin PASSED
-
-======================== 7 passed ========================
-```
-
-<details>
-<summary>Test warning</summary>
-
-The test execution reported a Starlette deprecation warning concerning the use of HTTPX with `starlette.testclient`. It did not cause any test failures.
-
-</details>
-
-**Result: All seven automated tests passed.**
+**Important:** Rerun the test suite after the middleware-order change to verify the final implementation.
 
 ## Evidence and Screenshots
 
@@ -598,11 +614,13 @@ The `screenshots` directory contains the following project evidence:
 5. Unexpected server error handling.
 6. Request IDs and request tracing.
 7. CORS middleware configuration.
-8. Browser same-origin policy.
-9. Allowed and blocked cross-origin requests.
-10. Structured JSON logging.
-11. Automated API testing using pytest.
-12. Middleware-based request monitoring.
+8. Middleware execution order.
+9. CORS preflight request handling.
+10. Browser same-origin policy.
+11. Allowed and blocked cross-origin requests.
+12. Structured JSON logging.
+13. Automated API testing using pytest.
+14. Middleware-based request monitoring.
 
 ## Future Improvements
 
@@ -611,6 +629,7 @@ The `screenshots` directory contains the following project evidence:
 - Add request-body size limits at middleware or server level.
 - Add structured logging to rotating log files.
 - Add authentication and authorization.
+- Add tests specifically for CORS preflight logging and request ID headers.
 - Introduce more comprehensive integration and browser automation tests.
 
 ## Author
@@ -625,6 +644,6 @@ GitHub: [@kalyanasundar66](https://github.com/kalyanasundar66)
 
 ---
 
-**Project Status:** Implementation updated and all seven automated tests passed locally.
+**Project Status:** Middleware logging order updated. Final automated verification is pending.
 
-**Concepts:** HTTPException | Global Exception Handling | CORS | Structured JSON Logging | FastAPI | Pytest
+**Concepts:** HTTPException | Global Exception Handling | CORS | Middleware Ordering | Preflight Logging | Request IDs | Structured JSON Logging | FastAPI | Pytest
