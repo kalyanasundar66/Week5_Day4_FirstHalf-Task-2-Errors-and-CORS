@@ -1,24 +1,27 @@
 
-from fastapi import Request, HTTPException
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.logger import logger
 
 
+def get_request_id(request: Request) -> str:
+    return getattr(request.state, "request_id", "unknown")
+
+
 async def http_exception_handler(
     request: Request,
-    exc: HTTPException
+    exc: StarletteHTTPException
 ):
-    """Handle application HTTP exceptions consistently."""
+    """Handle HTTP errors consistently."""
 
-    request_id = getattr(
-        request.state,
-        "request_id",
-        "unknown"
-    )
+    request_id = get_request_id(request)
 
     error_codes = {
         404: "not_found",
+        405: "method_not_allowed",
         413: "payload_too_large",
         502: "bad_gateway",
     }
@@ -49,17 +52,41 @@ async def http_exception_handler(
     )
 
 
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError
+):
+    """Handle request validation errors consistently."""
+
+    request_id = get_request_id(request)
+
+    logger.warning(
+        "Request validation failed",
+        extra={
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": 422,
+        }
+    )
+
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": "validation_error",
+            "detail": exc.errors(),
+            "request_id": request_id,
+        }
+    )
+
+
 async def global_exception_handler(
     request: Request,
     exc: Exception
 ):
-    """Handle unexpected application errors consistently."""
+    """Handle unexpected server errors consistently."""
 
-    request_id = getattr(
-        request.state,
-        "request_id",
-        "unknown"
-    )
+    request_id = get_request_id(request)
 
     logger.error(
         "Unexpected application error",

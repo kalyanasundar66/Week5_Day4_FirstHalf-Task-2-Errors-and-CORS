@@ -1,6 +1,6 @@
-# Week 5 Day 4 – Task 2: Errors and CORS
+# Week 5 Day 4 – First Half – Task 2: Errors and CORS
 
-A FastAPI project demonstrating HTTP exception handling, global exception handlers, Cross-Origin Resource Sharing (CORS), and structured JSON request logging.
+A FastAPI project demonstrating HTTP exception handling, global exception handlers, Cross-Origin Resource Sharing (CORS), request tracing, and structured JSON logging.
 
 ## Project Overview
 
@@ -9,29 +9,31 @@ This project implements centralized error handling and CORS security in a FastAP
 It demonstrates how to:
 
 - Raise HTTP exceptions with appropriate status codes.
-- Handle application errors using global exception handlers.
+- Handle HTTP errors using a centralized exception handler.
+- Handle request validation errors and unexpected application errors.
 - Return consistent JSON error responses.
-- Configure CORS with specific trusted origins.
+- Configure CORS with explicitly trusted origins.
 - Test allowed and blocked origins using browser-based HTML pages.
 - Generate unique request IDs.
 - Record structured JSON logs for HTTP requests.
-- Validate functionality using automated pytest tests.
+- Validate application behaviour using automated pytest tests.
 
 ## Learning Objectives
 
 1. Understand FastAPI's `HTTPException`.
 2. Implement global exception handlers.
-3. Understand HTTP status codes 404, 413 and 502.
-4. Configure `CORSMiddleware`.
-5. Understand allowed and blocked browser origins.
-6. Implement structured JSON logging.
-7. Test API endpoints using HTTPX and pytest.
+3. Handle HTTP status codes 404, 413 and 502.
+4. Handle HTTP 405, validation 422 and unexpected 500 errors.
+5. Configure `CORSMiddleware`.
+6. Understand allowed and blocked browser origins.
+7. Implement structured JSON logging.
+8. Test API endpoints using HTTPX and pytest.
 
 ## Technology Stack
 
 | Technology | Purpose |
 |---|---|
-| Python 3.14.10 | Programming language |
+| Python 3.11.9 | Programming language |
 | FastAPI | REST API framework |
 | Uvicorn | ASGI server |
 | Starlette | Middleware and HTTP handling |
@@ -77,37 +79,55 @@ Errors and CORS/
 └── README.md
 ```
 
-## Installation
+## Installation and Setup
 
 ### 1. Clone the repository
 
-```bash
+```powershell
 git clone https://github.com/kalyanasundar66/Week5_Day4_FirstHalf-Task-2-Errors-and-CORS.git
 ```
 
 ### 2. Navigate to the project directory
 
-```bash
+```powershell
 cd Week5_Day4_FirstHalf-Task-2-Errors-and-CORS
 ```
 
-### 3. Install dependencies
+### 3. Create a virtual environment
 
-```bash
+```powershell
+py -3.11 -m venv .venv
+```
+
+### 4. Activate the virtual environment
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+### 5. Upgrade pip
+
+```powershell
+python -m pip install --upgrade pip
+```
+
+### 6. Install dependencies
+
+```powershell
 python -m pip install -r requirements.txt
 ```
 
-### 4. Verify dependencies
+### 7. Verify installed packages
 
-```bash
-python -m pip show fastapi uvicorn httpx pytest
+```powershell
+python -m pip list
 ```
 
 ## Running the Application
 
 Start the FastAPI application:
 
-```bash
+```powershell
 python -m uvicorn app.main:app --reload
 ```
 
@@ -147,7 +167,7 @@ Example response:
 {
   "error": "not_found",
   "detail": "Session not found",
-  "request_id": "bec59ed2d092"
+  "request_id": "unique-request-id"
 }
 ```
 
@@ -161,19 +181,28 @@ POST /chat
 
 A message exceeding 2,000 characters triggers HTTP 413.
 
+Example request:
+
+```json
+{
+  "session_id": "session-1",
+  "message": "A message exceeding 2000 characters"
+}
+```
+
 Example response:
 
 ```json
 {
   "error": "payload_too_large",
   "detail": "Message too long",
-  "request_id": "1641c3ae6daf"
+  "request_id": "unique-request-id"
 }
 ```
 
 ### 3. Upstream LLM Failure – 502
 
-Send the following test message:
+Send the following request:
 
 ```json
 {
@@ -188,31 +217,50 @@ Example response:
 {
   "error": "bad_gateway",
   "detail": "Upstream LLM failure",
-  "request_id": "6fef54dbb414"
+  "request_id": "unique-request-id"
 }
 ```
 
 **Note:** The upstream LLM failure is simulated for this exercise. No external LLM provider is called.
 
-## Global Exception Handler
+## Global Exception Handling
 
-The application uses centralized exception handlers in:
+Centralized exception handlers are implemented in:
 
 ```text
 app/exceptions.py
 ```
 
-Two handlers are implemented:
+The application implements three handlers.
 
-### HTTP Exception Handler
+### 1. HTTP Exception Handler
 
 ```python
 http_exception_handler()
 ```
 
-Handles expected HTTP errors and returns a consistent JSON structure.
+Handles HTTP exceptions, including:
 
-### Global Exception Handler
+- 404 – Not Found
+- 405 – Method Not Allowed
+- 413 – Payload Too Large
+- 502 – Bad Gateway
+
+It returns a consistent JSON response containing the error code, detail and request ID.
+
+### 2. Request Validation Exception Handler
+
+```python
+validation_exception_handler()
+```
+
+Handles FastAPI request validation errors.
+
+For example, an empty message triggers HTTP 422.
+
+The response uses the same standard error structure.
+
+### 3. Global Exception Handler
 
 ```python
 global_exception_handler()
@@ -233,18 +281,20 @@ Handles unexpected application exceptions and returns HTTP 500 with a consistent
 Every error response includes:
 
 - Error classification.
-- Human-readable error details.
+- Error details.
 - Unique request ID.
 
 ## CORS Configuration
 
-CORS is configured using FastAPI's `CORSMiddleware` in:
+CORS is configured using Starlette's `CORSMiddleware` in:
 
 ```text
 app/main.py
 ```
 
 ### Allowed Origins
+
+The application permits only these two frontend origins:
 
 ```python
 ALLOWED_ORIGINS = [
@@ -261,15 +311,19 @@ ALLOWED_ORIGINS = [
 
 ### CORS Middleware Configuration
 
+The complete FastAPI application is wrapped with `CORSMiddleware`:
+
 ```python
-app.add_middleware(
-    CORSMiddleware,
+app = CORSMiddleware(
+    app=api,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"]
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 ```
+
+Wrapping the complete application ensures that CORS headers are also applied to unexpected server-error responses for permitted origins.
 
 ### Why not use `allow_origins=["*"]` with credentials?
 
@@ -280,11 +334,11 @@ app.add_middleware(
 
 Two HTML pages are provided inside the `static` directory.
 
-### Allowed Origin Testing
+### 1. Allowed Origin Testing – Port 3000
 
-Start the frontend test server:
+Start the frontend test server in a separate terminal:
 
-```bash
+```powershell
 python -m http.server 3000 --directory static
 ```
 
@@ -302,11 +356,11 @@ Expected result:
 SUCCESS: CORS request allowed
 ```
 
-### Second Allowed Origin Testing
+### 2. Second Allowed Origin Testing – Port 5500
 
 Start:
 
-```bash
+```powershell
 python -m http.server 5500 --directory static
 ```
 
@@ -316,17 +370,19 @@ Open:
 http://localhost:5500/allowed.html
 ```
 
+Click the **Test FastAPI** button.
+
 Expected result:
 
 ```text
 SUCCESS: CORS request allowed
 ```
 
-### Blocked Origin Testing
+### 3. Blocked Origin Testing – Port 8080
 
 Start:
 
-```bash
+```powershell
 python -m http.server 8080 --directory static
 ```
 
@@ -338,14 +394,26 @@ http://localhost:8080/blocked.html
 
 Click the **Test FastAPI** button.
 
-Expected result:
+Expected browser output:
 
 ```text
 BLOCKED: Browser CORS error
 Failed to fetch
 ```
 
-The browser prevents JavaScript from reading the response because the requesting origin is not included in the CORS allowlist.
+Open Chrome Developer Tools using `F12` and select the Console tab.
+
+The browser displays an error similar to:
+
+```text
+Access to fetch at 'http://127.0.0.1:8000/'
+from origin 'http://localhost:8080'
+has been blocked by CORS policy:
+No 'Access-Control-Allow-Origin' header is present
+on the requested resource.
+```
+
+The browser prevents JavaScript from reading the cross-origin response because `http://localhost:8080` is not included in the allowed-origin list.
 
 **Important:** CORS is enforced by the browser. A blocked cross-origin response does not necessarily mean that the server rejected the HTTP request.
 
@@ -357,7 +425,7 @@ Structured JSON logging is implemented in:
 app/logger.py
 ```
 
-The application records:
+The application records structured information about HTTP requests.
 
 | Field | Description |
 |---|---|
@@ -375,15 +443,15 @@ Example JSON log:
 
 ```json
 {
-  "timestamp": "2026-12-31T06:30:20.456750+00:00",
+  "timestamp": "2026-12-31T07:41:26.799142+00:00",
   "level": "INFO",
   "logger": "errors_and_cors",
-  "message": "Application started",
-  "request_id": "test-123",
+  "message": "HTTP request completed",
+  "request_id": "1378770aed25",
   "method": "GET",
-  "path": "/",
-  "status_code": 200,
-  "duration_ms": 2.5
+  "path": "/sessions/unknown",
+  "status_code": 404,
+  "duration_ms": 2.99
 }
 ```
 
@@ -393,11 +461,19 @@ Request logging middleware is implemented in:
 app/middleware.py
 ```
 
-Each request receives a unique request ID, which is also returned through the `X-Request-ID` response header.
+Each request receives a unique request ID.
+
+The request ID is also returned through the:
+
+```http
+X-Request-ID
+```
+
+response header.
 
 ## API Testing
 
-### Root Endpoint
+### 1. Root Endpoint
 
 ```http
 GET /
@@ -409,7 +485,7 @@ Expected status:
 200 OK
 ```
 
-### Get Session
+### 2. Get Session
 
 ```http
 GET /sessions/session-1
@@ -421,7 +497,7 @@ Expected status:
 200 OK
 ```
 
-### Chat Endpoint
+### 3. Chat Endpoint
 
 ```http
 POST /chat
@@ -441,8 +517,7 @@ Example response:
 ```json
 {
   "session_id": "session-1",
-  "message": "Hello FastAPI",
-  "response": "LLM response to: Hello FastAPI"
+  "message": "Hello FastAPI"
 }
 ```
 
@@ -450,8 +525,8 @@ Example response:
 
 Run the complete test suite:
 
-```bash
-python -m pytest tests/test_errors.py -v
+```powershell
+python -m pytest -v
 ```
 
 ### Test Cases
@@ -466,14 +541,16 @@ python -m pytest tests/test_errors.py -v
 | test_allowed_cors_origin | Verify permitted origin | Allowed |
 | test_blocked_cors_origin | Verify unpermitted origin | Blocked |
 
-### Test Results
+### Verified Test Results
 
 **Execution Environment:**
 
 ```text
-Python 3.14.10
-pytest 8.3.5
 Platform: Windows
+Python: 3.11.9
+Pytest: 9.2.0
+FastAPI: 0.170.8
+HTTPX: 0.29.0
 ```
 
 **Verified Output:**
@@ -490,7 +567,14 @@ tests/test_errors.py::test_blocked_cors_origin PASSED
 ======================== 7 passed ========================
 ```
 
-All seven automated tests passed.
+<details>
+<summary>Test warning</summary>
+
+The test execution reported a Starlette deprecation warning concerning the use of HTTPX with `starlette.testclient`. It did not cause any test failures.
+
+</details>
+
+**Result: All seven automated tests passed.**
 
 ## Evidence and Screenshots
 
@@ -499,30 +583,32 @@ The `screenshots` directory contains the following project evidence:
 | Screenshot | Description |
 |---|---|
 | 01_allowed_cors_3000.png | Successful allowed-origin browser request |
-| 02_blocked_cors_8080.png | Blocked-origin browser request |
+| 02_blocked_cors_8080.png | Actual Chrome Console CORS policy error for blocked origin |
 | 03_http_exceptions.png | HTTP 404, 413 and 502 responses |
 | 04_pytest_results.png | Seven successful pytest cases |
 | 05_json_logging.png | Structured JSON logging output |
-| 06_cors_headers.png | CORS headers for both permitted origins |
+| 06_cors_headers.png | CORS headers for permitted origins |
 
 ## Key Concepts Learned
 
 1. HTTPException and custom HTTP status codes.
 2. FastAPI global exception handlers.
 3. Consistent JSON error responses.
-4. Request IDs and request tracing.
-5. CORS middleware configuration.
-6. Browser same-origin policy.
-7. Allowed and blocked cross-origin requests.
-8. Structured JSON logging.
-9. Automated API testing using pytest.
-10. Middleware-based request monitoring.
+4. Request validation error handling.
+5. Unexpected server error handling.
+6. Request IDs and request tracing.
+7. CORS middleware configuration.
+8. Browser same-origin policy.
+9. Allowed and blocked cross-origin requests.
+10. Structured JSON logging.
+11. Automated API testing using pytest.
+12. Middleware-based request monitoring.
 
 ## Future Improvements
 
 - Integrate a real LLM provider and handle actual upstream failures.
 - Add persistent session storage.
-- Implement request-body size limits at middleware or server level.
+- Add request-body size limits at middleware or server level.
 - Add structured logging to rotating log files.
 - Add authentication and authorization.
 - Introduce more comprehensive integration and browser automation tests.
@@ -535,10 +621,10 @@ GitHub: [@kalyanasundar66](https://github.com/kalyanasundar66)
 
 ## Repository
 
-[Week5 Day4 – First Half – Task 2: Errors and CORS](https://github.com/kalyanasundar66/Week5_Day4_FirstHalf-Task-2-Errors-and-CORS)
+[Week 5 Day 4 – First Half – Task 2: Errors and CORS](https://github.com/kalyanasundar66/Week5_Day4_FirstHalf-Task-2-Errors-and-CORS)
 
 ---
 
-**Project Status:** Implementation and seven automated tests verified locally.
+**Project Status:** Implementation updated and all seven automated tests passed locally.
 
 **Concepts:** HTTPException | Global Exception Handling | CORS | Structured JSON Logging | FastAPI | Pytest
